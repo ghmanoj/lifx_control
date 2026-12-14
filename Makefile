@@ -1,23 +1,30 @@
-CFLAGS ?= -O2
-C_STANDARD = -std=c11 -Wall -Wextra -Wpedantic
 BIN = build
-WITH_MICROPHONE ?= 0
 OS ?= $(shell uname -s)
-PROGRAMS = $(BIN)/lifx-control
-CONTROLLER_SRC = main.c
+ARCH ?= $(shell uname -m)
+WITH_MICROPHONE ?= 0
 
-ifeq ($(WITH_MICROPHONE),1)
-ifeq ($(OS),Darwin)
-PLATFORM = platform/macos
-else ifeq ($(OS),Linux)
-PLATFORM = platform/linux
-else
-$(error Microphone capture is available on macOS and Linux)
+ifeq ($(filter arm64 aarch64,$(ARCH)),)
+$(error Unsupported architecture $(ARCH). An ARM64 target is required)
 endif
-include $(PLATFORM)/microphone.mk
+
+ifeq ($(OS),Darwin)
+ASM = asm/macos-arm64
+MIC_PLIST = platform/macos/MicrophoneInfo.plist
+MIC_LIBS = -framework AudioToolbox -framework AVFoundation -lobjc \
+           -Wl,-sectcreate,__TEXT,__info_plist,$(MIC_PLIST)
+else ifeq ($(OS),Linux)
+ASM = asm/linux-arm64
+MIC_LIBS = -lasound
+else
+$(error Unsupported OS $(OS). Choose Darwin or Linux)
+endif
+
+PROGRAMS = $(BIN)/lifx-control
+CONTROLLER = $(ASM)/controller.S
+ifeq ($(WITH_MICROPHONE),1)
 PROGRAMS += $(BIN)/lifx-microphone
-CONTROLLER_SRC += $(PLATFORM)/executable_path.c
-CONTROLLER_HEADERS = platform/executable_path.h
+CONTROLLER += $(ASM)/executable_path.s
+HELPER = $(ASM)/microphone.s $(ASM)/capture.s
 else ifneq ($(WITH_MICROPHONE),0)
 $(error WITH_MICROPHONE must be 0 or 1)
 endif
@@ -29,19 +36,22 @@ all: $(PROGRAMS)
 $(BIN):
 	mkdir -p $@
 
-# Switching modes must rebuild the controller even when the sources are unchanged.
+# Force a relink even if switching modes within the same timestamp tick.
+ifeq ($(wildcard $(CONFIG)),)
+.PHONY: force-relink
+$(PROGRAMS): force-relink
+endif
 $(CONFIG): | $(BIN)
 	$(RM) $(BIN)/.config-*-mic* $(BIN)/lifx-microphone
 	touch $@
 
-$(BIN)/lifx-control: $(CONTROLLER_SRC) $(CONTROLLER_HEADERS) $(CONFIG) Makefile
-	$(CC) $(CPPFLAGS) $(C_STANDARD) $(CFLAGS) -DWITH_MICROPHONE=$(WITH_MICROPHONE) \
-		$(LDFLAGS) -o $@ $(CONTROLLER_SRC) $(LDLIBS) -lm
+$(BIN)/lifx-control: $(CONTROLLER) asm/help.inc $(CONFIG) Makefile
+	$(CC) $(ASFLAGS) -DWITH_MICROPHONE=$(WITH_MICROPHONE) $(LDFLAGS) \
+		-o $@ $(CONTROLLER) $(LDLIBS) -lm
 
 ifeq ($(WITH_MICROPHONE),1)
-$(BIN)/lifx-microphone: microphone.c microphone.h $(PLATFORM)/microphone.c $(MIC_PLIST) $(CONFIG) Makefile $(PLATFORM)/microphone.mk
-	$(CC) $(CPPFLAGS) -I. $(C_STANDARD) $(CFLAGS) $(MIC_CFLAGS) $(LDFLAGS) \
-		-o $@ microphone.c $(PLATFORM)/microphone.c $(MIC_LIBS) $(LDLIBS) -lm
+$(BIN)/lifx-microphone: $(HELPER) $(MIC_PLIST) $(CONFIG) Makefile
+	$(CC) $(ASFLAGS) $(LDFLAGS) -o $@ $(HELPER) $(MIC_LIBS) $(LDLIBS) -lm
 endif
 
 test: all

@@ -19,6 +19,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(subprocess.run([BIN, "--help"], capture_output=True).returncode, 0)
 
+    def test_music_build_mode(self):
+        help_text = subprocess.check_output([BIN, "--help"])
+        if Path(BIN).with_name("lifx-microphone").exists():
+            self.assertIn(b"music [--levels-stdin]", help_text)
+        else:
+            self.assertIn(b"music --levels-stdin", help_text)
+            result = subprocess.run([BIN, "invalid", "music"], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"WITH_MICROPHONE=1", result.stderr)
+
     def test_levels_require_readable_stdin(self):
         for redirect in ("<&-", ">/dev/null 0>&1"):
             result = subprocess.run(

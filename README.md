@@ -1,8 +1,10 @@
 # LIFX Mini W control
 
-A C CLI for a LIFX Mini W bulb on your local Wi-Fi network. No cloud account or API token is needed. Uses the [LIFX LAN protocol](https://lan.developer.lifx.com/docs/communicating-with-device) over UDP port 56700.
+A command-line tool for a LIFX Mini W bulb on your local Wi-Fi network. No cloud account or API token is needed. Uses the [LIFX LAN protocol](https://lan.developer.lifx.com/docs/communicating-with-device) over UDP port 56700.
 
-Build with a C11 compiler and GNU Make on macOS or Linux.
+The app is written in ARM64 assembly. GNU Make uses `uname -s` and `uname -m` to select the platform. Install the Apple Command Line Tools on Apple Silicon macOS, or GCC or Clang with glibc development files on little-endian ARM64 Linux. The build uses the compiler driver to assemble and link the program.
+
+The [macOS](asm/macos-arm64) and [Linux](asm/linux-arm64) directories each contain a controller (`controller.S`), helper path lookup (`executable_path.s`), audio processing (`microphone.s`), and native input (`capture.s`). Edit the assembly directly. Both controllers include [the same help text](asm/help.inc).
 
 The default build includes bulb control and `music --levels-stdin`. Native microphone capture is opt-in.
 
